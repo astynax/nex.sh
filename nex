@@ -1,0 +1,60 @@
+#!/bin/sh
+
+set -e -o pipefail
+
+HOST=""
+
+if [ -z "$1" ]; then
+    echo "Usage: nex HOST"
+    exit 1
+else
+    HOST="$1"
+fi
+
+if [ "$(uname)" = "Darwin" ]; then
+    RP=grealpath
+else
+    RP=realpath
+fi
+RP="$RP --canonicalize-missing"
+
+VIEW="fzf +s +m --no-mouse --info=hidden --layout=reverse-list --height=~100%"
+
+PWD=$(pwd)
+
+LOC="${2:-/}"
+while true; do
+    NEXT=$(
+        ( \
+            echo '=> /'; \
+            if [ "$LOC" != "/" ]; then echo '=> ./'; echo '=> ../'; fi; \
+            echo "$LOC" | nc "$HOST" 1900 \
+        ) | $VIEW --footer="$HOST :: $LOC" \
+           || echo ":q" \
+        )
+    if [ "$NEXT" = ":q" ]; then
+        echo "bye!"
+        break
+    fi
+    LINK=$(
+        (echo "$NEXT" | awk '$1 == "=>" { print $2 }') || echo ""
+        )
+    if [ -n "$LINK" ]; then
+        if [ "${LINK:0:6}" = "nex://" ]; then
+            echo TODO
+            break
+        elif [ "${LINK:0:1}" = "/" ]; then
+            LOC="$LINK"
+        else
+            # TODO: reject "foo.txt + bar.txt" without "./"
+            if [ "$LOC" != "/" -a "${LOC:(-1):1}" != "/" ]; then 
+                LOC="$(dirname "$LOC")/"
+            fi
+            LOC=$($RP "$LOC$LINK")
+            LOC=$(echo "$LOC" | sed "s/^${PWD//\//\\/}//")  # ugly :(
+            if [ "${LINK:(-1):1}" = "/" -a "${LOC:(-1):1}" != "/" ]; then
+                LOC="$LOC/"
+            fi
+        fi
+    fi
+done
