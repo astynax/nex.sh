@@ -1,60 +1,114 @@
 #!/bin/sh
 
-set -e -o pipefail
+set -e
+
+FZF=$(which fzf || true)
+if [ -z "$FZF" ]; then
+    echo "FZF not found :("
+fi
+
+NC=$(which nc)
+if [ -z "$NC" ]; then
+    echo "nc (netcat) not found :("
+fi
 
 HOST=""
-
 if [ -z "$1" ]; then
-    echo "Usage: nex HOST"
+    printf "Usage: nex HOST"
     exit 1
 else
     HOST="$1"
 fi
 
-if [ "$(uname)" = "Darwin" ]; then
-    RP=grealpath
-else
-    RP=realpath
-fi
-RP="$RP --canonicalize-missing"
-
-VIEW="fzf +s +m --no-mouse --info=hidden --layout=reverse-list --height=~100%"
-
-PWD=$(pwd)
-
 LOC="${2:-/}"
-while true; do
+
+# collapses multiple slashes and handle . and ..
+function normalize_path() {
+    # split $1 by /
+    path="$1"
+    oldIFS=$IFS
+    IFS=/
+    set -- $path  # no quotes!
+    IFS=$oldIFS
+
+    out='/'
+    for comp; do
+        case "$comp" in
+            ''|.) continue ;;
+            ..)
+                out="${out%/*}"
+                ;;
+            *)
+                case "$out" in
+                    /) out="/$comp" ;;
+                    *) out="$out/$comp" ;;
+                esac
+                ;;
+        esac
+    done
+    case "$path" in
+        */)
+        case "$out" in
+            */) ;;
+            *) out="$out/"
+        esac
+        ;;
+    esac
+    printf '%s\n' "$out"
+}
+
+LOC=$(normalize_path "$LOC")
+
+VIEW="$FZF +s +m --no-mouse --info=hidden --layout=reverse-list --height=~100%"
+
+while :; do
+    case "$LOC" in
+        */) IS_DIR=1 ;;
+        *) IS_DIR='' ;;
+    esac
+
     NEXT=$(
-        ( \
-            echo '=> /'; \
-            if [ "$LOC" != "/" ]; then echo '=> ./'; echo '=> ../'; fi; \
-            echo "$LOC" | nc "$HOST" 1900 \
-        ) | $VIEW --footer="$HOST :: $LOC" \
-           || echo ":q" \
+        {
+            [ "$LOC" != '/' ] && echo '=> /'
+            [ -z "$IS_DIR" ] && echo '=> ./'
+            [ "$LOC" != '/' ] && echo '=> ../'
+            printf '%s\n' "$LOC" | $NC "$HOST" 1900
+        } | $VIEW --footer="$HOST :: $LOC" || echo ':q'
         )
-    if [ "$NEXT" = ":q" ]; then
+
+    if [ "$NEXT" = ':q' ]; then
         echo "bye!"
         break
     fi
-    LINK=$(
-        (echo "$NEXT" | awk '$1 == "=>" { print $2 }') || echo ""
-        )
-    if [ -n "$LINK" ]; then
-        if [ "${LINK:0:6}" = "nex://" ]; then
+
+    case "$NEXT" in
+        "=> "*)
+            set -- $NEXT  # split by spaces
+            LINK=$2
+            ;;
+        *)
+            # non-link selected, just do page refresh
+            continue
+            ;;
+    esac
+
+    case "$LINK" in
+        nex://*)
             echo TODO
-            break
-        elif [ "${LINK:0:1}" = "/" ]; then
-            LOC="$LINK"
-        else
-            # TODO: reject "foo.txt + bar.txt" without "./"
-            if [ "$LOC" != "/" -a "${LOC:(-1):1}" != "/" ]; then 
-                LOC="$(dirname "$LOC")/"
-            fi
-            LOC=$($RP "$LOC$LINK")
-            LOC=$(echo "$LOC" | sed "s/^${PWD//\//\\/}//")  # ugly :(
-            if [ "${LINK:(-1):1}" = "/" -a "${LOC:(-1):1}" != "/" ]; then
-                LOC="$LOC/"
-            fi
-        fi
-    fi
+            ;;
+        /*)
+            # local absolute path, just go to it
+            LOC=$(normalize_path "$LINK")
+            ;;
+        *)
+            # select current directory if LOC points to the file
+            case "$LOC" in
+                /) ;;
+                */) ;;
+                *) LOC="$(dirname "$LOC")/";;
+            esac
+
+            LOC=$(normalize_path "$LOC$LINK")
+            ;;
+    esac
 done
