@@ -4,7 +4,11 @@ This is a just-for-fun/proof-of-concept terminal browser app for the
 [NEX](https://portal.mozz.us/nex/nightfall.city/nex/) protocol. Under the hood it uses:
 
 - [GNU netcat](https://netcat.sourceforge.net) (AKS `nc`) for networking
-- [fzf](https://github.com/junegunn/fzf) for TUI. Just because :)
+- [fzf](https://github.com/junegunn/fzf)<sup>*</sup> for TUI. Just because :)
+
+*) You'll need fzf >= 0.63.0, because I've used the `--footer` option which is pretty
+new. You can remove "`--footer=...`" part from the script and make it more
+"backward compatible".
 
 ![screencast](demo/demo.gif)
 
