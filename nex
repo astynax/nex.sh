@@ -23,7 +23,7 @@ fi
 LOC="${2:-/}"
 
 # collapses multiple slashes and handle . and ..
-function normalize_path() {
+normalize_path() {
     # split $1 by /
     path="$1"
     oldIFS=$IFS
